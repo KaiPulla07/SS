@@ -1,0 +1,80 @@
+
+import java.net.URI;
+import java.net.http.*;
+import java.util.*;
+
+public class VulnerabilityAssessment {
+
+    public static void main(String[] args) throws Exception {
+
+        Scanner sc = new Scanner(System.in);
+
+        System.out.print("Enter authorized target URL: ");
+        String url = sc.nextLine();
+
+        URI uri = URI.create(url);
+
+        if (!Set.of("http", "https").contains(uri.getScheme())
+                || uri.getHost() == null) {
+            System.out.println("Invalid HTTP/HTTPS URL.");
+            return;
+        }
+
+        HttpClient client = HttpClient.newBuilder()
+                .followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+
+        HttpRequest request = HttpRequest.newBuilder(uri)
+                .timeout(java.time.Duration.ofSeconds(5))
+                .method("HEAD",
+                        HttpRequest.BodyPublishers.noBody())
+                .build();
+
+        HttpResponse<Void> response = client.send(
+                request,
+                HttpResponse.BodyHandlers.discarding());
+
+        System.out.println("\n=== VULNERABILITY ASSESSMENT REPORT ===");
+        System.out.println("Target: " + uri);
+        System.out.println("HTTP Status: " + response.statusCode());
+
+        int count = 0;
+
+        if (uri.getScheme().equalsIgnoreCase("http")) {
+            System.out.println("\n[HIGH] HTTPS not used");
+            System.out.println("Fix: Configure HTTPS and redirect HTTP.");
+            count++;
+        }
+
+        String[][] headers = {
+            {"Content-Security-Policy", "MEDIUM",
+                "Configure a suitable Content Security Policy."},
+            {"X-Content-Type-Options", "LOW",
+                "Set X-Content-Type-Options: nosniff."},
+            {"X-Frame-Options", "MEDIUM",
+                "Configure clickjacking protection."}
+        };
+
+        for (String[] h : headers) {
+            if (response.headers().firstValue(h[0]).isEmpty()) {
+                System.out.println("\n[" + h[1] + "] Missing " + h[0]);
+                System.out.println("Fix: " + h[2]);
+                count++;
+            }
+        }
+
+        if (uri.getScheme().equalsIgnoreCase("https")
+                && response.headers()
+                    .firstValue("Strict-Transport-Security")
+                    .isEmpty()) {
+            System.out.println("\n[MEDIUM] Missing HSTS header");
+            System.out.println("Fix: Configure Strict-Transport-Security.");
+            count++;
+        }
+
+        System.out.println("\nTotal potential findings: " + count);
+        System.out.println("Note: Manually verify all findings.");
+
+        sc.close();
+    }
+}
